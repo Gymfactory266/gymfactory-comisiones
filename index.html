@@ -677,6 +677,7 @@
     <button class="login-btn" id="reset-btn" onclick="doSetPassword()">Guardar contraseña</button>
     <div class="login-error" id="reset-error"></div>
     <div class="login-info" id="reset-info"></div>
+    <button class="login-link" onclick="volverAlLogin()">Volver al inicio</button>
   </div>
 </div>
 
@@ -709,7 +710,16 @@ const ES_RECOVERY = HASH_PARAMS.get('type') === 'recovery';
 const HASH_ERROR = HASH_PARAMS.get('error_code') || HASH_PARAMS.get('error') || '';
 // URL de ESTA página (https://gymfactory266.github.io/gymfactory-comisiones/) — a donde vuelve el link del correo.
 // Debe estar en Supabase → Authentication → URL Configuration (Site URL / Redirect URLs).
-const PAGINA_URL = window.location.origin + window.location.pathname;
+const PAGINA_URL = /github\.io$/i.test(window.location.hostname)
+  ? 'https://gymfactory266.github.io/gymfactory-comisiones/'
+  : window.location.origin + window.location.pathname;
+// Si recarga en la pantalla de clave nueva, se le vuelve a pedir (no entra sin cambiarla).
+let RESET_PENDIENTE = false;
+try { RESET_PENDIENTE = sessionStorage.getItem('gf_reset_pendiente') === '1'; } catch (e) {}
+if (ES_RECOVERY || RESET_PENDIENTE) {
+  // Oculta el login mientras se verifica el link (evita el "salto" login → reset).
+  document.getElementById('login-screen').style.display = 'none';
+}
 let db;
 try { db = (window.supabase || supabase).createClient(SUPABASE_URL, SUPABASE_KEY); } catch(e) { console.error(e); }
 
@@ -768,6 +778,8 @@ document.getElementById('hdr-mes').textContent = ahora.toLocaleDateString('es-CL
 
 document.getElementById('login-pass').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
 document.getElementById('login-email').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+document.getElementById('reset-pass').addEventListener('keydown', e => { if(e.key==='Enter') doSetPassword(); });
+document.getElementById('reset-pass2').addEventListener('keydown', e => { if(e.key==='Enter') doSetPassword(); });
 
 async function doLogin() {
   const email = document.getElementById('login-email').value.trim();
@@ -782,6 +794,7 @@ async function doLogin() {
 }
 
 async function doLogout() {
+  limpiarResetPendiente();
   await db.auth.signOut();
   currentUserPersona = null;
   document.getElementById('app-screen').style.display = 'none';
@@ -823,7 +836,8 @@ async function doResetRequest() {
     msgLogin('Listo. Te mandamos un correo a ' + email + ' con un link para crear una contraseña nueva. Revisa spam si no llega en 2 minutos. El link sirve una sola vez.', 'info');
   } catch (e) {
     const m = String((e && e.message) || e);
-    msgLogin(/rate limit|too many/i.test(m) ? 'Se pidieron muchos correos seguidos. Espera unos minutos y vuelve a intentar.' : 'No se pudo enviar el correo: ' + m, 'error');
+    const esRate = (e && e.status === 429) || /rate limit|too many|security purposes|after \d+ seconds/i.test(m);
+    msgLogin(esRate ? 'Se pidieron muchos correos seguidos (el sistema permite pocos por hora). Espera un rato y vuelve a intentar.' : 'No se pudo enviar el correo: ' + m, 'error');
   } finally {
     link.disabled = false; link.textContent = '¿Olvidaste tu contraseña?';
   }
@@ -833,6 +847,7 @@ let resetMostrado = false;
 function mostrarReset(session) {
   if (resetMostrado) return;
   resetMostrado = true;
+  try { sessionStorage.setItem('gf_reset_pendiente', '1'); } catch (e) {}
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app-screen').style.display = 'none';
   document.getElementById('reset-screen').style.display = 'flex';
@@ -842,6 +857,17 @@ function mostrarReset(session) {
 
 function limpiarHash() {
   try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+}
+function limpiarResetPendiente() {
+  try { sessionStorage.removeItem('gf_reset_pendiente'); } catch (e) {}
+}
+async function volverAlLogin() {
+  limpiarResetPendiente(); limpiarHash(); resetMostrado = false;
+  try { await db.auth.signOut(); } catch (e) {}
+  document.getElementById('reset-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'none';
+  document.getElementById('login-screen').style.display = 'flex';
+  msgLogin('');
 }
 
 async function doSetPassword() {
@@ -857,7 +883,7 @@ async function doSetPassword() {
   try {
     const { data, error } = await db.auth.updateUser({ password: p1 });
     if (error) throw error;
-    limpiarHash();
+    limpiarHash(); limpiarResetPendiente();
     info.textContent = 'Contraseña guardada. Entrando...'; info.style.display = 'block';
     const email = (data && data.user && data.user.email) || '';
     currentUserPersona = EMAIL_MAP[email.toLowerCase()] ?? EMAIL_MAP[email] ?? null;
@@ -877,17 +903,26 @@ async function doSetPassword() {
 // Evento oficial de supabase-js cuando entra por el link de recuperación.
 try {
   db.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY' && session) mostrarReset(session);
+    // ES_RECOVERY: el evento también llega (BroadcastChannel) a otras pestañas abiertas; solo aplica en la del link.
+    if (event === 'PASSWORD_RECOVERY' && session && ES_RECOVERY && session.access_token === HASH_PARAMS.get('access_token')) mostrarReset(session);
   });
 } catch (e) { console.error(e); }
 
 // Arranque: ¿hay sesión guardada? (incluye la que abre el link de recuperación)
 db.auth.getSession().then(async ({ data: { session } }) => {
   if (ES_RECOVERY) {
-    if (session) { mostrarReset(session); return; }
-    limpiarHash();
-    msgLogin('El link de recuperación no es válido o ya venció. Escribe tu correo y pide uno nuevo con "¿Olvidaste tu contraseña?".', 'error');
+    // Solo vale la sesión que abrió ESTE link (mismo access_token). Si el link es inválido/vencido,
+    // supabase-js deja la sesión que ya estaba guardada (podría ser de OTRA persona) y no hay que tocarla.
+    if (session && session.access_token === HASH_PARAMS.get('access_token')) { mostrarReset(session); return; }
+    document.getElementById('login-screen').style.display = 'flex';
+    msgLogin('El link de recuperación no es válido o ya venció. Recarga la página por si fue un problema de conexión; si sigue igual, escribe tu correo y pide uno nuevo con "¿Olvidaste tu contraseña?".', 'error');
     return;
+  }
+  if (RESET_PENDIENTE) {
+    // Recargó en la pantalla de clave nueva sin guardarla: se la volvemos a pedir.
+    if (session) { mostrarReset(session); return; }
+    limpiarResetPendiente();
+    document.getElementById('login-screen').style.display = 'flex';
   }
   if (HASH_ERROR) {
     limpiarHash();
