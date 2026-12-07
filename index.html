@@ -25,6 +25,9 @@
   .login-btn:hover { opacity: 0.9; }
   .login-btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .login-error { background: rgba(192,57,43,0.15); border: 1px solid rgba(192,57,43,0.3); border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #e74c3c; margin-top: 12px; display: none; }
+  .login-info { background: rgba(29,158,117,0.15); border: 1px solid rgba(29,158,117,0.35); border-radius: 8px; padding: 10px 14px; font-size: 13px; color: #3ddc97; margin-top: 12px; display: none; line-height: 1.4; }
+  .login-link { display: block; text-align: center; margin-top: 14px; font-size: 12px; color: #888; text-decoration: underline; cursor: pointer; background: none; border: none; font-family: 'DM Sans', sans-serif; width: 100%; }
+  .login-link:hover { color: var(--white); }
   .header { background: var(--red); padding: 1.25rem 1.5rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
   .header h1 { font-family: 'Bebas Neue', sans-serif; font-size: 2rem; letter-spacing: 0.05em; line-height: 1; }
   .header p { font-size: 0.75rem; opacity: 0.8; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.1em; }
@@ -656,6 +659,24 @@
     <input type="password" id="login-pass" class="login-input" placeholder="&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;">
     <button class="login-btn" id="login-btn" onclick="doLogin()">Ingresar</button>
     <div class="login-error" id="login-error">Correo o contrasena incorrectos</div>
+    <div class="login-info" id="login-info"></div>
+    <button class="login-link" id="login-forgot" onclick="doResetRequest()">¿Olvidaste tu contraseña?</button>
+  </div>
+</div>
+
+<!-- 07-dic-2026: pantalla para crear contraseña nueva (llega aquí desde el link del correo de recuperación) -->
+<div id="reset-screen" class="login-wrap" style="display:none">
+  <div class="login-box">
+    <div class="login-logo">Gym Factory</div>
+    <div class="login-sub">Nueva contraseña</div>
+    <p style="font-size:13px;color:#999;margin-bottom:20px;line-height:1.5">Hola <span id="reset-email" style="color:var(--white)"></span>. Escribe tu contraseña nueva (mínimo 6 caracteres).</p>
+    <label class="login-label">Contraseña nueva</label>
+    <input type="password" id="reset-pass" class="login-input" placeholder="&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;" autocomplete="new-password">
+    <label class="login-label">Repetir contraseña</label>
+    <input type="password" id="reset-pass2" class="login-input" placeholder="&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;&#9679;" autocomplete="new-password">
+    <button class="login-btn" id="reset-btn" onclick="doSetPassword()">Guardar contraseña</button>
+    <div class="login-error" id="reset-error"></div>
+    <div class="login-info" id="reset-info"></div>
   </div>
 </div>
 
@@ -679,6 +700,16 @@
 <script>
 const SUPABASE_URL = 'https://plncbeggdlnsqwthzrmw.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_YNiL8p5nP1NAfRsk8cgtRQ_9_zlN1Ve';
+// 07-dic-2026: el link del correo de recuperación llega con #access_token=...&type=recovery
+// (o con #error=...&error_code=otp_expired si venció). Se lee ANTES de crear el cliente
+// porque supabase-js procesa ese hash al iniciar.
+const HASH_INICIAL = String(window.location.hash || '');
+const HASH_PARAMS = new URLSearchParams(HASH_INICIAL.replace(/^#/, ''));
+const ES_RECOVERY = HASH_PARAMS.get('type') === 'recovery';
+const HASH_ERROR = HASH_PARAMS.get('error_code') || HASH_PARAMS.get('error') || '';
+// URL de ESTA página (https://gymfactory266.github.io/gymfactory-comisiones/) — a donde vuelve el link del correo.
+// Debe estar en Supabase → Authentication → URL Configuration (Site URL / Redirect URLs).
+const PAGINA_URL = window.location.origin + window.location.pathname;
 let db;
 try { db = (window.supabase || supabase).createClient(SUPABASE_URL, SUPABASE_KEY); } catch(e) { console.error(e); }
 
@@ -744,6 +775,7 @@ async function doLogin() {
   const btn = document.getElementById('login-btn');
   const err = document.getElementById('login-error');
   btn.disabled = true; btn.textContent = 'Ingresando...'; err.style.display = 'none';
+  err.textContent = 'Correo o contrasena incorrectos'; document.getElementById('login-info').style.display = 'none';
   const { data, error } = await db.auth.signInWithPassword({ email, password: pass });
   if (error) { err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Ingresar'; }
   else { currentUserPersona = EMAIL_MAP[email.toLowerCase()] ?? EMAIL_MAP[email] ?? null; await refrescarTok(); showApp(); }
@@ -756,6 +788,7 @@ async function doLogout() {
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('login-email').value = '';
   document.getElementById('login-pass').value = '';
+  msgLogin('');
 }
 
 function showApp() {
@@ -766,7 +799,101 @@ function showApp() {
   setTimeout(initGuias, 800);
 }
 
+// ===== 07-dic-2026: RECUPERACIÓN DE CONTRASEÑA =====
+// Paso 1 (desde el login): manda el correo con el link. Paso 2 (al volver por el link):
+// supabase-js abre sesión con el token del hash y acá se muestra #reset-screen para
+// guardar la contraseña nueva con updateUser.
+function msgLogin(texto, tipo) {
+  const info = document.getElementById('login-info');
+  const err = document.getElementById('login-error');
+  info.style.display = 'none'; err.style.display = 'none';
+  if (!texto) return;
+  const el = tipo === 'error' ? err : info;
+  el.textContent = texto; el.style.display = 'block';
+}
+
+async function doResetRequest() {
+  const email = document.getElementById('login-email').value.trim();
+  if (!email || email.indexOf('@') < 0) { msgLogin('Escribe tu correo arriba y vuelve a tocar "¿Olvidaste tu contraseña?".', 'error'); return; }
+  const link = document.getElementById('login-forgot');
+  link.disabled = true; link.textContent = 'Enviando...';
+  try {
+    const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: PAGINA_URL });
+    if (error) throw error;
+    msgLogin('Listo. Te mandamos un correo a ' + email + ' con un link para crear una contraseña nueva. Revisa spam si no llega en 2 minutos. El link sirve una sola vez.', 'info');
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    msgLogin(/rate limit|too many/i.test(m) ? 'Se pidieron muchos correos seguidos. Espera unos minutos y vuelve a intentar.' : 'No se pudo enviar el correo: ' + m, 'error');
+  } finally {
+    link.disabled = false; link.textContent = '¿Olvidaste tu contraseña?';
+  }
+}
+
+let resetMostrado = false;
+function mostrarReset(session) {
+  if (resetMostrado) return;
+  resetMostrado = true;
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'none';
+  document.getElementById('reset-screen').style.display = 'flex';
+  document.getElementById('reset-email').textContent = (session && session.user && session.user.email) || '';
+  setTimeout(() => document.getElementById('reset-pass').focus(), 100);
+}
+
+function limpiarHash() {
+  try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) {}
+}
+
+async function doSetPassword() {
+  const p1 = document.getElementById('reset-pass').value;
+  const p2 = document.getElementById('reset-pass2').value;
+  const btn = document.getElementById('reset-btn');
+  const err = document.getElementById('reset-error');
+  const info = document.getElementById('reset-info');
+  err.style.display = 'none'; info.style.display = 'none';
+  if (p1.length < 6) { err.textContent = 'La contraseña debe tener al menos 6 caracteres.'; err.style.display = 'block'; return; }
+  if (p1 !== p2) { err.textContent = 'Las dos contraseñas no coinciden.'; err.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Guardando...';
+  try {
+    const { data, error } = await db.auth.updateUser({ password: p1 });
+    if (error) throw error;
+    limpiarHash();
+    info.textContent = 'Contraseña guardada. Entrando...'; info.style.display = 'block';
+    const email = (data && data.user && data.user.email) || '';
+    currentUserPersona = EMAIL_MAP[email.toLowerCase()] ?? EMAIL_MAP[email] ?? null;
+    await refrescarTok();
+    document.getElementById('reset-screen').style.display = 'none';
+    showApp();
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    let txt = 'No se pudo guardar: ' + m;
+    if (/same password|different from the old/i.test(m)) txt = 'Esa es la misma contraseña de antes. Pon una distinta.';
+    else if (/session|not logged in|JWT|expired/i.test(m)) txt = 'El link venció. Vuelve al inicio y pide uno nuevo con "¿Olvidaste tu contraseña?".';
+    err.textContent = txt; err.style.display = 'block';
+    btn.disabled = false; btn.textContent = 'Guardar contraseña';
+  }
+}
+
+// Evento oficial de supabase-js cuando entra por el link de recuperación.
+try {
+  db.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY' && session) mostrarReset(session);
+  });
+} catch (e) { console.error(e); }
+
+// Arranque: ¿hay sesión guardada? (incluye la que abre el link de recuperación)
 db.auth.getSession().then(async ({ data: { session } }) => {
+  if (ES_RECOVERY) {
+    if (session) { mostrarReset(session); return; }
+    limpiarHash();
+    msgLogin('El link de recuperación no es válido o ya venció. Escribe tu correo y pide uno nuevo con "¿Olvidaste tu contraseña?".', 'error');
+    return;
+  }
+  if (HASH_ERROR) {
+    limpiarHash();
+    msgLogin(/expired|otp/i.test(HASH_ERROR) ? 'El link de recuperación venció o ya se usó (sirve una sola vez). Escribe tu correo y pide uno nuevo con "¿Olvidaste tu contraseña?".' : 'Error al abrir el link: ' + HASH_ERROR, 'error');
+    return;
+  }
   if (session) {
     currentUserPersona = EMAIL_MAP[session.user.email.toLowerCase()] ?? EMAIL_MAP[session.user.email] ?? null;
     TOK = session.access_token;
