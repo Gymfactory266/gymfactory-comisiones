@@ -706,7 +706,6 @@ const NOMBRE_MES_ANTERIOR = getNombreMesAnterior();
 const EMAIL_MAP = {
   'gonzaloescobarhidalgo89@gmail.com': null,
   'bea.sotopavez@hotmail.com': null,
-  'massiel.olivares.olea@gmail.com': 'Massiel',
   'saricep93@gmail.com': 'Sara',
   'cami_olivos@outlook.es': 'Camila',
   'luis.caceres.martinez@gmail.com': 'Luis',
@@ -715,7 +714,6 @@ const EMAIL_MAP = {
 };
 
 const PERSONAS = {
-  Massiel: { color: '#378ADD', bg: 'rgba(55,138,221,0.2)', rol: 'Recepcion' },
   Sara:    { color: '#1D9E75', bg: 'rgba(29,158,117,0.2)', rol: 'Recepcion' },
   Camila:  { color: '#EF9F27', bg: 'rgba(239,159,39,0.2)', rol: 'Recepcion' },
   Luis:    { color: '#7F77DD', bg: 'rgba(127,119,221,0.2)', rol: 'Profesor/PT' },
@@ -809,7 +807,7 @@ async function loadData() {
     });
     const filaDe = k => porEtiqueta[k] ? porEtiqueta[k].row : null;
 
-    const names = ['Massiel','Sara','Camila','Luis','Diego','Elias'];
+    const names = ['Sara','Camila','Luis','Diego','Elias']; // 06-dic-2026: Massiel desvinculada (sale del ranking)
     const data = names.map(name => { const f = filaDe(name); return {
       name,
       comisiones:        getV(f, 1),
@@ -871,7 +869,7 @@ async function loadCierreMes() {
     const rows = (json && json.table) ? json.table.rows : [];
     if (!rows || rows.length < 2) return; // No hay datos del mes anterior
 
-    const nombres = ['Massiel','Sara','Camila','Luis','Diego','Javiera']; // Javiera se deja: los meses viejos cerrados pueden traerla
+    const nombres = ['Massiel','Sara','Camila','Luis','Diego','Elias','Javiera']; // Massiel y Javiera se dejan SOLO aqui: los meses viejos cerrados pueden traerlas
     const getV = (row, col) => (row && row.c && row.c[col] && row.c[col].v != null) ? Number(row.c[col].v) : 0;
 
     const personas = [];
@@ -901,7 +899,7 @@ function renderCierreMes(personas, totalPac, ventasSupl) {
   const medallas = ['🥇','🥈','🥉','','',''];
   const rows = personas.map((p, i) => `
     <div class="cierre-row">
-      <span class="cierre-name">${medallas[i]} ${p.nombre}</span>
+      <span class="cierre-name">${medallas[i] || ''} ${p.nombre}</span>
       <span class="cierre-val">${fmt(p.total)}</span>
     </div>`).join('');
 
@@ -939,7 +937,7 @@ function bonosHtml(p) {
 
 function buildDetalle(p, ventasSuplReales) {
   const style = PERSONAS[p.name] || {color:'#888'};
-  const tipo = ['Massiel','Sara'].includes(p.name) ? 'recepcion' :
+  const tipo = ['Sara'].includes(p.name) ? 'recepcion' :
                p.name === 'Camila' ? 'recepcion_part' : 'pt';
 
   let pacHtml = '';
@@ -1040,7 +1038,7 @@ function toggleDetalle(name) {
 function renderPersonal(p, miRank, totalPacGrupal, totalPacReal, bonoPacTotal, pacSiguiente, bonoSuplTotal, ventasSupl, suplFaltan550k, sorted) {
   if (!p) { document.getElementById('main').innerHTML = '<div class="error-box">No se encontraron datos para tu usuario.</div>'; return; }
   const style = PERSONAS[p.name] || {color:'#888', bg:'rgba(136,136,136,0.15)', rol:'Equipo'};
-  const tipo = ['Massiel','Sara'].includes(p.name) ? 'recepcion' : p.name === 'Camila' ? 'recepcion_part' : 'pt';
+  const tipo = ['Sara'].includes(p.name) ? 'recepcion' : p.name === 'Camila' ? 'recepcion_part' : 'pt';
   const suplActivo = ventasSupl >= 550000;
   const pacGrupalPct = Math.min(Math.round(totalPacGrupal / 70 * 100), 100);
   const suplPct550 = Math.min(Math.round(ventasSupl / 550000 * 100), 100);
@@ -1738,7 +1736,7 @@ function renderDashboard(data, totalCom, totalPacGrupal, totalPacReal, bonoPacTo
             <div class="section-icon" style="background:rgba(55,138,221,0.12);color:#378ADD">👥</div>
             <div>
               <div class="section-title-text">Seguimiento de prospectos</div>
-              <div class="section-subtitle">Massiel · Sara · Camila</div>
+              <div class="section-subtitle">Sara · Camila</div>
             </div>
           </div>
           <div class="section-right">
