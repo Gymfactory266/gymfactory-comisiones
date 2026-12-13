@@ -752,15 +752,23 @@ const EMAIL_MAP = {
   'luis.caceres.martinez@gmail.com': 'Luis',
   'diegomunozchacon@gmail.com': 'Diego',
   'e.brionespf@gmail.com': 'Elias',
+  'macarenamedinaleiva@gmail.com': 'Macarena',
+  'milcaaranguiz.m@gmail.com': 'Milca',
 };
 
 const PERSONAS = {
   Sara:    { color: '#1D9E75', bg: 'rgba(29,158,117,0.2)', rol: 'Recepcion' },
   Camila:  { color: '#EF9F27', bg: 'rgba(239,159,39,0.2)', rol: 'Recepcion' },
+  Macarena:{ color: '#D4537E', bg: 'rgba(212,83,126,0.2)', rol: 'Recepcion' },
+  Milca:   { color: '#378ADD', bg: 'rgba(55,138,221,0.2)', rol: 'Recepcion' },
   Luis:    { color: '#7F77DD', bg: 'rgba(127,119,221,0.2)', rol: 'Profesor/PT' },
   Diego:   { color: '#D85A30', bg: 'rgba(216,90,48,0.2)', rol: 'Profesor/PT' },
   Elias:   { color: '#159A8C', bg: 'rgba(21,154,140,0.2)', rol: 'Profesor/PT' },
 };
+
+// 13-dic-2026: tipo de cada persona en UN solo lugar (debe calzar con CONFIG.PERSONAS de Codigo.gs).
+// Quien no aparece aqui se trata como 'pt'.
+const TIPO_PERSONA = { Sara: 'recepcion', Camila: 'recepcion_part', Macarena: 'recepcion_part', Milca: 'recepcion' };
 
 const COM_PLANES = {
   pacMensual: 2000,
@@ -969,7 +977,7 @@ async function loadData() {
     });
     const filaDe = k => porEtiqueta[k] ? porEtiqueta[k].row : null;
 
-    const names = ['Sara','Camila','Luis','Diego','Elias']; // 06-dic-2026: Massiel desvinculada (sale del ranking)
+    const names = ['Sara','Camila','Macarena','Milca','Luis','Diego','Elias']; // 13-dic-2026: entran Macarena y Milca (recepcion)
     const data = names.map(name => { const f = filaDe(name); return {
       name,
       comisiones:        getV(f, 1),
@@ -1031,7 +1039,7 @@ async function loadCierreMes() {
     const rows = (json && json.table) ? json.table.rows : [];
     if (!rows || rows.length < 2) return; // No hay datos del mes anterior
 
-    const nombres = ['Massiel','Sara','Camila','Luis','Diego','Elias','Javiera']; // Massiel y Javiera se dejan SOLO aqui: los meses viejos cerrados pueden traerlas
+    const nombres = ['Massiel','Sara','Camila','Macarena','Milca','Luis','Diego','Elias','Javiera']; // Massiel y Javiera se dejan SOLO aqui: los meses viejos cerrados pueden traerlas
     const getV = (row, col) => (row && row.c && row.c[col] && row.c[col].v != null) ? Number(row.c[col].v) : 0;
 
     const personas = [];
@@ -1099,8 +1107,7 @@ function bonosHtml(p) {
 
 function buildDetalle(p, ventasSuplReales) {
   const style = PERSONAS[p.name] || {color:'#888'};
-  const tipo = ['Sara'].includes(p.name) ? 'recepcion' :
-               p.name === 'Camila' ? 'recepcion_part' : 'pt';
+  const tipo = TIPO_PERSONA[p.name] || 'pt';
 
   let pacHtml = '';
   if (tipo !== 'pt') {
@@ -1200,7 +1207,7 @@ function toggleDetalle(name) {
 function renderPersonal(p, miRank, totalPacGrupal, totalPacReal, bonoPacTotal, pacSiguiente, bonoSuplTotal, ventasSupl, suplFaltan550k, sorted) {
   if (!p) { document.getElementById('main').innerHTML = '<div class="error-box">No se encontraron datos para tu usuario.</div>'; return; }
   const style = PERSONAS[p.name] || {color:'#888', bg:'rgba(136,136,136,0.15)', rol:'Equipo'};
-  const tipo = ['Sara'].includes(p.name) ? 'recepcion' : p.name === 'Camila' ? 'recepcion_part' : 'pt';
+  const tipo = TIPO_PERSONA[p.name] || 'pt';
   const suplActivo = ventasSupl >= 550000;
   const pacGrupalPct = Math.min(Math.round(totalPacGrupal / 70 * 100), 100);
   const suplPct550 = Math.min(Math.round(ventasSupl / 550000 * 100), 100);
@@ -1898,7 +1905,7 @@ function renderDashboard(data, totalCom, totalPacGrupal, totalPacReal, bonoPacTo
             <div class="section-icon" style="background:rgba(55,138,221,0.12);color:#378ADD">👥</div>
             <div>
               <div class="section-title-text">Seguimiento de prospectos</div>
-              <div class="section-subtitle">Sara · Camila</div>
+              <div class="section-subtitle">Sara · Camila · Macarena · Milca</div>
             </div>
           </div>
           <div class="section-right">
